@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>POS Bill</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+@page{margin:0}
+html,body{
+    margin:0;
+    padding:0;
+    height:100%;
+    overflow:hidden;
+}
+*{box-sizing:border-box}
+
+body{
+    font-family: Arial, Helvetica, sans-serif;
+    background:#eaeaea;
+}
+
+.app{
+    display:flex;
+    width:100%;
+    height:100%;
+}
+
+.form{
+    width:45%;
+    padding:12px;
+    background:#fff;
+    border-right:1px solid #ccc;
+    overflow-y:auto;
+}
+
+.bill-wrap{
+    width:55%;
+    padding:12px;
+    background:#f7f7f7;
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+}
+
+@media(max-width:768px){
+    .app{flex-direction:column}
+    .form,.bill-wrap{width:100%;height:50%}
+}
+
+/* FORM */
+.form input,.form button{
+    width:100%;
+    padding:8px;
+    margin-bottom:6px;
+    font-size:14px;
+}
+.form button{
+    background:#000;
+    color:#fff;
+    border:none;
+}
+
+/* RECEIPT */
+#bill{
+    width:280px;
+    padding:6px;
+    background:#fff;
+    display:inline-block;
+
+    font-family:"Courier New", monospace;
+    font-size:12px;
+    line-height:14px;
+    color:#000;
+}
+
+.center{text-align:center}
+.right{text-align:right}
+.bold{font-weight:900}
+.small{font-size:11px}
+
+.line{
+    border-top:1px solid #000;
+    margin:4px 0;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+}
+td,th{
+    padding:1px 0;
+    font-size:12px;
+}
+
+.header-title{
+    font-size:14px;
+    font-weight:900;
+}
+.header-sub{
+    font-size:11px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<!-- ===== FORM ===== -->
+<div class="form">
+
+<input id="hotel" oninput="syncHeader()" value="Daawat Cafe & Multicuisine Restaurant">
+<input id="address" oninput="syncHeader()" value="Mandi Road, opp. Govt. Hospital, Above ICICI Bank Baran, Rajasthan PIN 325205">
+<input id="contact" oninput="syncHeader()" value="91660359778">
+
+<!-- FSSAI / GST OPTION -->
+<label><input type="radio" name="taxType" value="FSSAI" checked onchange="syncHeader()"> FSSAI</label>
+<label><input type="radio" name="taxType" value="GST" onchange="syncHeader()"> GST</label>
+<input id="taxNo" oninput="syncHeader()" value="122220120000184">
+
+<input id="billno" oninput="syncHeader()" value="6150">
+<input id="customer" oninput="syncHeader()" placeholder="Customer Name">
+<input id="billDate" type="datetime-local" oninput="syncHeader()">
+
+<input id="itemName" placeholder="Item name">
+<input id="itemQty" type="number" placeholder="Qty">
+<input id="itemRate" type="number" placeholder="Rate">
+
+<button onclick="addItem()">ADD ITEM</button>
+<button onclick="deleteLastItem()">DELETE LAST ITEM</button>
+<button onclick="downloadPDF()">DOWNLOAD PDF</button>
+<button onclick="downloadImage()">DOWNLOAD IMAGE</button>
+
+</div>
+
+<!-- ===== RECEIPT ===== -->
+<div class="bill-wrap">
+<div id="bill">
+
+<div class="center header-title" id="bHotel"></div>
+<div class="center header-sub" id="bAddress"></div>
+<div class="center small">Contact: <span id="bContact"></span></div>
+<div class="center small" id="bTaxLine"></div>
+
+<div class="line"></div>
+
+<div class="small">Date: <span id="bDate"></span></div>
+<div class="small">Customer: <span id="bCustomer"></span></div>
+<div class="small">Bill No: <span id="bBill"></span></div>
+
+<div class="line"></div>
+
+<!-- TABLE HEADER -->
+<table>
+<tr class="bold">
+<th>No</th>
+<th>Item</th>
+<th class="right">Qty</th>
+<th class="right">Price</th>
+<th class="right">Amount</th>
+</tr>
+<tbody id="billItems"></tbody>
+</table>
+
+<div class="line"></div>
+
+<table class="small">
+<tr>
+<td>Qty: <span id="totalQty">0</span></td>
+<td class="right bold">₹<span id="subTotal">0.00</span></td>
+</tr>
+</table>
+
+<div class="line"></div>
+
+<table class="small">
+<tr><td>CGST</td><td class="right">₹<span id="cgst">0.00</span></td></tr>
+<tr><td>SGST</td><td class="right">₹<span id="sgst">0.00</span></td></tr>
+</table>
+
+<div class="line"></div>
+
+<table>
+<tr class="bold">
+<td>Grand Total</td>
+<td class="right">₹<span id="grand">0</span></td>
+</tr>
+</table>
+
+<div class="line"></div>
+<div class="center small">Thank you! Visit Again !!!</div>
+
+</div>
+</div>
+
+</div>
+
+<script>
+let items=[];
+
+function syncHeader(){
+    bHotel.innerText=hotel.value;
+    bAddress.innerText=address.value;
+    bContact.innerText=contact.value;
+    bBill.innerText=billno.value;
+    bCustomer.innerText=customer.value||"-";
+    bDate.innerText=billDate.value
+        ? new Date(billDate.value).toLocaleString()
+        : new Date().toLocaleString();
+
+    const taxType=document.querySelector('input[name="taxType"]:checked').value;
+    bTaxLine.innerText = taxType + ": " + taxNo.value;
+}
+
+function render(){
+    billItems.innerHTML="";
+    let subtotal=0,qty=0;
+
+    items.forEach((it,i)=>{
+        const amt=it.qty*it.rate;
+        subtotal+=amt;
+        qty+=it.qty;
+        billItems.innerHTML+=`
+        <tr>
+            <td>${i+1}</td>
+            <td>${it.name}</td>
+            <td class="right">${it.qty}</td>
+            <td class="right">${it.rate}</td>
+            <td class="right">${amt.toFixed(2)}</td>
+        </tr>`;
+    });
+
+    const cg=subtotal*0.025;
+    const sg=subtotal*0.025;
+
+    totalQty.innerText=qty;
+    subTotal.innerText=subtotal.toFixed(2);
+    cgst.innerText=cg.toFixed(2);
+    sgst.innerText=sg.toFixed(2);
+    grand.innerText=Math.round(subtotal+cg+sg);
+}
+
+function addItem(){
+    if(!itemName.value||itemQty.value<=0||itemRate.value<=0)return;
+    items.push({name:itemName.value,qty:+itemQty.value,rate:+itemRate.value});
+    itemName.value=itemQty.value=itemRate.value="";
+    render();
+}
+
+function deleteLastItem(){
+    if(items.length){ items.pop(); render(); }
+}
+
+/* IMAGE PERFECT */
+function downloadImage(){
+    html2canvas(bill,{scale:2}).then(c=>{
+        const a=document.createElement("a");
+        a.href=c.toDataURL("image/jpeg",1);
+        a.download="Bill.jpg";
+        a.click();
+    });
+}
+
+/* PDF = IMAGE INSIDE PDF (PERFECT MATCH) */
+function downloadPDF(){
+    html2canvas(bill,{scale:2}).then(canvas=>{
+        const img=canvas.toDataURL("image/jpeg",1);
+        const { jsPDF } = window.jspdf;
+        const pdf=new jsPDF("p","px",[canvas.width,canvas.height]);
+        pdf.addImage(img,"JPEG",0,0,canvas.width,canvas.height);
+        pdf.save("Bill.pdf");
+    });
+}
+
+syncHeader();
+</script>
+
+</body>
+</html>
